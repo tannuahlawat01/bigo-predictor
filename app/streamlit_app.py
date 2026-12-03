@@ -3,18 +3,24 @@ Big-O Complexity Predictor
 Modern Streamlit UI
 """
 
+import time
+
 import requests
 import streamlit as st
 from streamlit_ace import st_ace
 
 API_URL = "https://bigo-predictor.onrender.com/predict"
+HEALTH_URL = "https://bigo-predictor.onrender.com/health"
 
-st.set_page_config(
-    page_title="Big-O Complexity Predictor",
-    page_icon="🚀",
-    layout="wide",
-    initial_sidebar_state="expanded"
-)
+
+def wake(tries=8):
+    for _ in range(tries):
+        try:
+            if requests.get(HEALTH_URL, timeout=15).status_code == 200:
+                return True
+        except requests.exceptions.RequestException:
+            time.sleep(5)
+    return False
 
 # ---------- Custom CSS ----------
 
@@ -410,26 +416,36 @@ if predict_clicked:
         st.warning("Please enter some Python code.")
         st.stop()
 
-    with st.spinner("Analyzing code... (first request may take up to a minute if the server was idle)"):
+    result = None
+
+    with st.spinner("Analyzing code... (server may be waking up, this can take ~1-2 min)"):
+
+        if not wake():
+            st.error("The API server didn't wake up in time. Please try again in a minute.")
+            st.stop()
 
         try:
-
-            response = requests.post(API_URL, json={"code": code}, timeout=60)
+            response = requests.post(API_URL, json={"code": code}, timeout=30)
 
             if response.status_code == 400:
                 st.error(response.json()["detail"])
                 st.stop()
 
             if response.status_code != 200:
-                st.error("Unable to connect to the API.")
+                st.error("The API returned an error. Please try again.")
                 st.stop()
 
             result = response.json()
 
+        except requests.exceptions.Timeout:
+            st.error("The API took too long to respond. Please try again.")
         except requests.exceptions.ConnectionError:
             st.error("Could not connect to the FastAPI server.")
-            st.info("Run:\n\npython api/main.py")
-            st.stop()
+
+    if result is None:
+        st.stop()
+
+    complexity = result["complexity"]
 
     complexity = result["complexity"]
     confidence = result["confidence"]
